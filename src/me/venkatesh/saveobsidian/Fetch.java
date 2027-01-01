@@ -38,7 +38,7 @@ final class Fetch {
         String host;
         try { host = new URL(url).getHost().toLowerCase(Locale.ROOT); } catch (java.net.MalformedURLException bad) { r.problem = "Not a web link"; return r; }
         if (!Transcript.videoId(url).isEmpty()) {
-            Youtube.Info v = Youtube.fetch(url, key, transcribe);
+            Youtube.Info v = Youtube.fetch(context, url, transcribe);
             r.title = v.title;
             r.byline = v.author;
             r.description = v.description.length() > 300 ? v.description.substring(0, 300) : v.description;

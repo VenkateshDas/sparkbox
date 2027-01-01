@@ -39,9 +39,13 @@ public class BackgroundJob extends JobService {
         JobScheduler scheduler = c.getSystemService(JobScheduler.class);
         JobInfo.Builder job = new JobInfo.Builder(id, new ComponentName(c, BackgroundJob.class))
             .setPersisted(true);
-        // Local destination writes must run offline; network calls retain their own bounded retries.
+        // Local destination writes and on-device voice transcription must run offline; network calls retain their own bounded retries.
         boolean local = false;
-        for (java.io.File f : CaptureService.pending(c)) try { org.json.JSONObject j = CaptureService.readJob(f); local |= DirectCapture.direct(j) && !j.has("error"); } catch (Exception ignored) { }
+        boolean asrReady = AsrModels.ready(c);
+        for (java.io.File f : CaptureService.pending(c)) try {
+            org.json.JSONObject j = CaptureService.readJob(f);
+            if (!j.has("error") && (DirectCapture.direct(j) || (asrReady && "voice".equals(j.optString("kind"))))) local = true;
+        } catch (Exception ignored) { }
         if (!local) job.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
         if (delayMs > 0) job.setMinimumLatency(delayMs);
         if (fresh && Build.VERSION.SDK_INT >= 31) job.setExpedited(true);

@@ -99,6 +99,14 @@ final class SettingsScreen extends Screen {
             if (keySaved) ai.add(row("Remove key", "", () -> { Model.clear(ui.c); draw(); }));
         }
 
+        java.util.List<SettingRow> voice = group("Voice transcription");
+        voice.add(row("On-device speech models", AsrModels.summary(ui.c), () -> speechModelsDialog()));
+        voice.add(row("Voice language", AsrFormat.modeLabel(LocalAsr.languageMode(ui.c)), () -> {
+            LocalAsr.setLanguageMode(ui.c, AsrFormat.nextMode(LocalAsr.languageMode(ui.c)));
+            draw();
+        }));
+        voice.add(note("Voice notes are transcribed on this phone with TinyASR (English & Tamil). Audio never leaves your device.", false));
+
         java.util.List<SettingRow> tools = group("Scout tools (MCP servers)");
         org.json.JSONArray servers = Scout.serverList(ui.c);
         for (int i = 0; i < servers.length(); i++) {
@@ -168,13 +176,60 @@ final class SettingsScreen extends Screen {
         LinearLayout box = new LinearLayout(ui.c);
         box.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0);
         box.addView(e, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        new android.app.AlertDialog.Builder(host).setTitle("OpenRouter key").setMessage("Stored encrypted on this phone. Used for tags, ingest, Ask, cards and voice notes.").setView(box)
+        new android.app.AlertDialog.Builder(host).setTitle("OpenRouter key").setMessage("Stored encrypted on this phone. Used for tags, ingest, Ask and cards.").setView(box)
             .setPositiveButton("Save", (d, w) -> {
                 String k = e.getText().toString().trim();
                 if (k.isEmpty()) return;
                 try { Model.saveKey(ui.c, k); BackgroundJob.schedule(ui.c); } catch (Exception failed) { android.widget.Toast.makeText(ui.c, "Could not save the key", android.widget.Toast.LENGTH_SHORT).show(); }
                 draw();
             }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void speechModelsDialog() {
+        if (AsrModels.isDownloading()) {
+            android.widget.Toast.makeText(ui.c, AsrModels.downloadStatus().isEmpty() ? "Download already in progress" : AsrModels.downloadStatus(), android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (AsrModels.ready(ui.c)) {
+            long mb = Math.max(1, AsrModels.diskBytes(ui.c) / (1024 * 1024));
+            new android.app.AlertDialog.Builder(host)
+                .setTitle("On-device speech models")
+                .setMessage("English and Tamil TinyASR models are installed (" + mb + " MB). Voice notes transcribe completely offline.")
+                .setPositiveButton("OK", null)
+                .setNegativeButton("Delete models", (d, w) -> {
+                    new Thread(() -> {
+                        boolean deleted = AsrModels.deleteAll(ui.c.getApplicationContext());
+                        main.post(() -> {
+                            android.widget.Toast.makeText(ui.c, deleted ? "Speech models deleted" : "Wait for download to finish first", android.widget.Toast.LENGTH_SHORT).show();
+                            if (visible) draw();
+                        });
+                    }, "sparkbox-asr-delete").start();
+                }).show();
+            return;
+        }
+        long mb = Math.max(1, AsrFormat.totalDownloadBytes() / (1024 * 1024));
+        new android.app.AlertDialog.Builder(host)
+            .setTitle("Download speech models")
+            .setMessage("Downloads English & Tamil TinyASR models (~" + mb + " MB, Apache-2.0) from Hugging Face for 100% offline voice transcription.")
+            .setPositiveButton("Download", (d, w) -> {
+                new Thread(() -> {
+                    try {
+                        AsrModels.downloadAll(ui.c.getApplicationContext(), status -> main.post(() -> { if (visible) draw(); }));
+                        main.post(() -> {
+                            android.widget.Toast.makeText(ui.c, "Speech models ready", android.widget.Toast.LENGTH_SHORT).show();
+                            if (visible) draw();
+                        });
+                    } catch (Exception failed) {
+                        main.post(() -> {
+                            android.widget.Toast.makeText(ui.c, "Download failed: " + failed.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+                            if (visible) draw();
+                        });
+                    }
+                }, "sparkbox-asr-download").start();
+                draw();
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
     private android.widget.EditText field(android.widget.LinearLayout box, String hint, boolean secret) {

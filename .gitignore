@@ -14,3 +14,6 @@ __pycache__/
 # Generated from the owner's private vault; regenerate locally.
 docs/dashboard/snapshot.json
 docs/dashboard/snapshot.js
+
+# TinyASR Rust build artifacts
+third_party/tinyasr/target/

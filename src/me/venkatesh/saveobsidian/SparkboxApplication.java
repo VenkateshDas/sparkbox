@@ -8,4 +8,14 @@ public final class SparkboxApplication extends android.app.Application {
         Metrics.configure(new java.io.File(getFilesDir(), "metrics.jsonl"), getSharedPreferences("metrics", 0).getBoolean("enabled", true));
         new Thread(() -> { Metrics.prune(); Tracking.prune(this); }, "statistics-retention").start();
     }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_BACKGROUND) LocalAsr.unload();
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        LocalAsr.unload();
+    }
 }

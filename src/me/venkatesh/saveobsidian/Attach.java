@@ -121,7 +121,7 @@ final class Attach {
                 if (image == null) throw new IOException("Image could not be decoded");
                 return "### Image (AI interpretation)\n" + Model.readImage(key, image, name);
             case "video":
-                return "### Video (AI interpretation)\n" + Model.watch(key, read(c, uri, 24 * 1024 * 1024), mime(name));
+                return "### Video (AI interpretation)\n" + Model.watch(c, key, read(c, uri, 24 * 1024 * 1024), mime(name));
             case "text":
                 return java.nio.charset.StandardCharsets.UTF_8.newDecoder()
                     .decode(java.nio.ByteBuffer.wrap(read(c, uri, 400000))).toString();
