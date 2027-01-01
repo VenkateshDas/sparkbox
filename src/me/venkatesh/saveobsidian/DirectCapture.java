@@ -10,9 +10,11 @@ final class DirectCapture {
     static final Object LOCK = new Object();
     static boolean direct(JSONObject j) { return "existing".equals(j.optString("destination")) || "new".equals(j.optString("destination")); }
     static boolean pending(Context c, boolean localOnly) {
+        boolean asrReady = AsrModels.ready(c);
         for (File f : CaptureService.pending(c)) try {
             JSONObject j = CaptureService.readJob(f);
-            if (direct(j) && !j.has("error") && (!localOnly || (!"voice".equals(j.optString("kind")) || j.has("transcript")) && ("existing".equals(j.optString("destination")) || !j.optString("noteTitle").isEmpty()))) return true;
+            boolean voiceReady = !"voice".equals(j.optString("kind")) || j.has("transcript") || asrReady;
+            if (direct(j) && !j.has("error") && (!localOnly || voiceReady && ("existing".equals(j.optString("destination")) || !j.optString("noteTitle").isEmpty()))) return true;
         } catch (Exception ignored) { }
         return false;
     }
@@ -45,8 +47,14 @@ final class DirectCapture {
         String text = j.optString("text");
         if ("voice".equals(j.optString("kind"))) {
             if (!j.has("transcript")) {
-                if (key.isEmpty()) throw new Net.Deferred("Add an OpenRouter key to transcribe. Recording kept.");
-                String transcript = Model.transcribe(key, Files.readAllBytes(new File(j.getString("audio")).toPath()), j.optString("format", "m4a"));
+                String transcript;
+                try (Metrics.Operation metrics = Metrics.operation("Capture processing", Tracking.scope(c, id), "transcription")) {
+                    transcript = LocalAsr.transcribeFile(c, new File(j.getString("audio")), j.optString("noteTitle"));
+                    metrics.outcome("transcribed");
+                } catch (LocalAsr.ModelsMissing missing) {
+                    throw new Net.Deferred(missing.getMessage() + " Recording kept.");
+                }
+                j.remove("waiting");
                 CaptureService.writeJob(f, j.put("transcript", transcript));
             }
             text = j.getString("transcript");

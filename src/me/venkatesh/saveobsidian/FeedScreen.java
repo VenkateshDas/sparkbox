@@ -294,7 +294,7 @@ final class FeedScreen extends Screen {
                 if (a.label.isEmpty()) a.label = "link".equals(a.kind) ? job.optString("url") : Capture.clean(job.optString("text"));
                 a.error = job.optString("error", job.optString("waiting"));
                 if (DirectCapture.direct(job) && a.error.isEmpty()) a.error = "Queued for " + DestinationPicker.label(job);
-                if (a.error.isEmpty() && "voice".equals(a.kind)) a.error = "Waiting to be transcribed. This needs a network connection and your OpenRouter key.";
+                if (a.error.isEmpty() && "voice".equals(a.kind)) a.error = AsrModels.ready(ui.c) ? "Queued for on-device transcription." : "Waiting to be transcribed. Download speech models in Settings.";
                 else if (a.error.isEmpty()) a.error = "failed".equals(phase) ? "Not saved." : "Queued or interrupted. Retry checks without saving twice.";
                 out.add(a);
             } catch (Exception unreadable) { }

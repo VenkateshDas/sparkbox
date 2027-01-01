@@ -37,7 +37,7 @@ final class Visuals {
                 }
                 if (media.video) {
                     if (!mime.startsWith("video/")) { if (articleText) { order.remove(order.length() - 1); continue; } throw new IOException("Source did not provide the video. Share the media file."); }
-                    text = Model.watch(key, reply.body, mime);
+                    text = Model.watch(c, key, reply.body, mime);
                 } else {
                     byte[] jpeg = mime.startsWith("image/") ? Attach.jpeg(reply.body, 2048) : null;
                     if (jpeg == null) {

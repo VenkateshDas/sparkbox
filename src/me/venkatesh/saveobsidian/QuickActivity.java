@@ -25,7 +25,7 @@ public class QuickActivity extends androidx.activity.ComponentActivity {
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false); // the app switcher must not show inbox contents
         Ui ui = new Ui(this);
         view = new QuickState(getSharedPreferences("capture", 0).getString("draft", ""),
-            Model.key(this).isEmpty() ? "Add an OpenRouter key in Settings to turn recordings into text. Until then they wait on this phone." : "Sent to OpenRouter for a transcript, then the audio is deleted");
+            AsrModels.ready(this) ? "Transcribed on this phone. Audio never leaves your device." : "Download speech models in Settings to transcribe on device. Until then recordings wait on this phone.");
         try { destination = new org.json.JSONObject(getSharedPreferences("capture", 0).getString(RecordService.active ? "recordDestination" : "quickDestination", "{}")); } catch (Exception ignored) { }
         view.setDestination(DestinationPicker.label(destination));
         QuickViewHost.set(this, ui, view, actions);

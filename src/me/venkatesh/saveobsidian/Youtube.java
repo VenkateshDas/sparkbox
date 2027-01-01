@@ -46,8 +46,8 @@ final class Youtube {
 
     private Youtube() { }
 
-    /** key may be empty and transcribe false: then only captions are used. */
-    static Info fetch(String url, String key, boolean transcribe) throws IOException {
+    /** context may be null or transcribe false: then only captions are used. */
+    static Info fetch(android.content.Context context, String url, boolean transcribe) throws IOException {
         Info info = new Info();
         info.id = Transcript.videoId(url);
         if (info.id.isEmpty()) throw new IOException("Not a YouTube video link");
@@ -81,9 +81,10 @@ final class Youtube {
                 if (!words.isEmpty()) { info.transcript = words; info.how = "captions"; info.tried = true; return info; }
             } catch (IOException failed) { /* fall through to the audio */ }
         }
-        if (transcribe && !key.isEmpty()) {
-            try { audio(player, agent, key, info); info.tried = true; }
-            catch (Model.Rejected refused) { info.note = "the transcription service refused the audio"; info.tried = true; }
+        if (transcribe && context != null && AsrModels.ready(context)) {
+            try { audio(context, player, agent, info); info.tried = true; }
+            catch (LocalAsr.UnreadableAudio | Model.Rejected refused) { info.note = "the on-device speech model could not read the audio"; info.tried = true; }
+            catch (LocalAsr.ModelsMissing missing) { info.note = "download speech models in Settings to transcribe captionless videos"; info.tried = true; }
         }
         return info;
     }
@@ -139,8 +140,8 @@ final class Youtube {
         } finally { c.disconnect(); }
     }
 
-    /** No captions: take the smallest audio stream, up to AUDIO_BYTES of it, and have it transcribed. */
-    private static void audio(JSONObject player, String agent, String key, Info info) throws IOException {
+    /** No captions: take the smallest audio stream, up to AUDIO_BYTES of it, and transcribe on device. */
+    private static void audio(android.content.Context context, JSONObject player, String agent, Info info) throws IOException {
         JSONObject streaming = player.optJSONObject("streamingData");
         JSONArray formats = streaming == null ? null : streaming.optJSONArray("adaptiveFormats");
         JSONObject pick = null;
@@ -174,8 +175,9 @@ final class Youtube {
         } finally { c.disconnect(); }
         if (audio.length < 2048) { info.note = "the audio could not be downloaded"; return; }
         String words;
-        try { words = Model.transcribe(key, audio, "m4a"); }
-        catch (IOException e) { throw e; }
+        try (Metrics.Scope asrStage = Metrics.stage("transcription")) {
+            words = LocalAsr.transcribeBytes(context, audio, info.title);
+        } catch (IOException e) { throw e; }
         catch (Exception e) { throw new IOException("Transcription failed: " + e.getMessage()); }
         if (words.isEmpty()) { info.note = "no speech was found"; return; }
         info.transcript = words;

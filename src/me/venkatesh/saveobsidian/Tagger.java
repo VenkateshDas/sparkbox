@@ -37,8 +37,10 @@ final class Tagger {
             DirectCapture.run(c, key);
             if (c.getSharedPreferences("capture", 0).getString("inbox", "").isEmpty()) return;
             String[] stages;
-            if (!key.isEmpty()) stages = new String[]{"sweep", "tag", "file", "transcribe", "describe", "cards", "backfill", "embed"};
+            if (!key.isEmpty()) stages = new String[]{"sweep", "transcribe", "tag", "file", "describe", "cards", "backfill", "embed"};
             else {
+                try { CaptureService.sweep(c); } catch (Exception stop) { android.util.Log.i("Sparkbox", "stage sweep stopped: " + stop); }
+                try { transcribe(c); } catch (Exception stop) { android.util.Log.i("Sparkbox", "stage transcribe stopped: " + stop); }
                 if (Ingest.ready(c)) Ingest.run(c, key);
                 return;
             }
@@ -48,7 +50,7 @@ final class Tagger {
                 try {
                     switch (stage) {
                         case "sweep": CaptureService.sweep(c); break;
-                        case "transcribe": transcribe(c, key); break;
+                        case "transcribe": transcribe(c); break;
                         case "tag": tag(c, key); break;
                         case "backfill": backfill(c); break;
                         case "file": if (Ingest.ready(c)) Ingest.run(c, key); else fileNotes(c); break; // ingest files each capture into Knowledge; the Captures folder is the lighter option
@@ -156,8 +158,8 @@ final class Tagger {
         }
     }
 
-    /** Voice clips: transcribe, file the note, then delete the audio. Errors stay on the job so Settings can show them. */
-    private static void transcribe(Context c, String key) throws Exception {
+    /** Voice clips: transcribe on device, file the note, then delete the audio. Errors stay on the job so Feed/Settings can show them. */
+    private static void transcribe(Context c) throws Exception {
         for (File file : CaptureService.pending(c)) {
             if (halt()) return;
             JSONObject job;
@@ -167,11 +169,14 @@ final class Tagger {
             if (job.optString("entry").isEmpty()) {
                 String text;
                 try (Metrics.Operation metrics = Metrics.operation("Capture processing", Tracking.scope(c, job.optString("captureId")), "transcription")) {
-                    text = Model.transcribe(key, Files.readAllBytes(audio.toPath()), job.optString("format", "m4a")); metrics.outcome("transcribed");
+                    text = LocalAsr.transcribeFile(c, audio, null); metrics.outcome("transcribed");
                 }
-                catch (Model.Rejected refused) { CaptureService.writeJob(file, job.put("error", refused.getMessage() + ". The recording is kept.")); continue; }
+                catch (LocalAsr.ModelsMissing missing) { CaptureService.writeJob(file, job.put("waiting", missing.getMessage())); continue; }
+                catch (Net.Deferred paused) { CaptureService.writeJob(file, job.put("waiting", paused.getMessage())); return; }
+                catch (LocalAsr.UnreadableAudio | Model.Rejected refused) { CaptureService.writeJob(file, job.put("error", refused.getMessage() + ". The recording is kept.")); continue; }
                 catch (java.nio.file.NoSuchFileException gone) { new AtomicFile(file).delete(); continue; }
                 if (text.isEmpty()) { audio.delete(); new AtomicFile(file).delete(); continue; } // nothing was said
+                job.remove("waiting");
                 CaptureService.writeJob(file, job.put("entry", Capture.textEntry(job.getString("time"), text, "Sparkbox voice")).put("label", Capture.clean(text)));
             }
             Tracking.linked(c, job, job.getString("entry"));
@@ -185,10 +190,17 @@ final class Tagger {
         }
     }
 
-    /** True while a clip still waits for its transcript, so BackgroundJob asks Android to run again later. */
+    /** True while a clip still waits for its transcript and can make progress, so BackgroundJob asks Android to run again later. */
     static boolean waiting(Context c) {
+        boolean asrReady = AsrModels.ready(c);
+        boolean hasKey = !Model.key(c).isEmpty();
         for (File file : CaptureService.pending(c)) {
-            try { JSONObject job = CaptureService.readJob(file); if (("voice".equals(job.optString("kind")) || DirectCapture.direct(job)) && !job.has("error") && !Model.key(c).isEmpty()) return true; }
+            try {
+                JSONObject job = CaptureService.readJob(file);
+                if (job.has("error")) continue;
+                if ("voice".equals(job.optString("kind")) && !DirectCapture.direct(job) && asrReady) return true;
+                if (DirectCapture.direct(job) && (hasKey || (asrReady && "voice".equals(job.optString("kind")) && !job.has("transcript")))) return true;
+            }
             catch (Exception unreadable) { }
         }
         return false;
@@ -224,7 +236,7 @@ final class Tagger {
                     } else {
                         byte[] data = video ? Attach.read(c, uri, 24 * 1024 * 1024) : Attach.jpeg(c, uri, 1024);
                         if (data == null) continue;
-                        result = video ? Model.describeVideo(key, next.file, data) : Model.describe(key, next.file, data);
+                        result = video ? Model.describeVideo(c, key, next.file, data) : Model.describe(key, next.file, data);
                     }
                     metrics.outcome("described");
                 }

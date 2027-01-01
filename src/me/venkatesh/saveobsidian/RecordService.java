@@ -25,7 +25,7 @@ import org.json.JSONObject;
 public class RecordService extends Service {
     static final String START = "me.venkatesh.saveobsidian.START", STOP = "me.venkatesh.saveobsidian.STOP", CANCEL = "me.venkatesh.saveobsidian.CANCEL";
     private static final String CHANNEL = "recording";
-    private static final int ID = 200, LIMIT_MS = 5 * 60 * 1000; // five minutes keeps one upload inside the provider's time limit
+    private static final int ID = 200, LIMIT_MS = 30 * 60 * 1000; // 30 minutes (~7.2 MB .m4a); TinyASR streams with bounded RAM
     static volatile boolean active;
     static volatile long startedMs;
     private static volatile RecordService instance;
@@ -119,7 +119,7 @@ public class RecordService extends Service {
                 CaptureService.enqueue(this, new JSONObject(getSharedPreferences("capture", 0).getString("recordDestination", "{}")).put("kind", "voice").put("audio", audio.getPath()).put("format", "m4a").put("label", "Voice note").put("time", startedAt));
                 getSharedPreferences("capture", 0).edit().remove("quickDestination").apply();
                 BackgroundJob.schedule(this);
-                toast(Model.key(this).isEmpty() ? "Saved. Add a key in Settings to transcribe." : "Saved. Transcribing…");
+                toast(AsrModels.ready(this) ? "Saved. Transcribing on device…" : "Saved. Download speech models in Settings to transcribe.");
             } catch (Exception e) { toast("Recording kept on this phone but not queued: " + e.getMessage()); }
         } else {
             audio.delete();
